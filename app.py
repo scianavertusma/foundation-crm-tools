@@ -1,5 +1,6 @@
 """Explore foundation CRM exports in Streamlit."""
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -59,12 +60,14 @@ def main():
         engagements_csv.seek(0)
     else:
         st.info("Upload both CSV files or select Use sample data to see the report.")
+        show_footer()
         return
 
     try:
         results = analyze_exports(people_csv, engagements_csv, messy_sample=using_messy)
     except (ValueError, OSError) as error:
         st.error(f"Could not read or analyze the CSV files. {error}")
+        show_footer()
         return
 
     # Show the row count before readers interpret any of the rates.
@@ -75,6 +78,16 @@ def main():
             st.warning(f"The sample is expected to contain 52 engagements. It contains {count}.")
     else:
         st.info(f"Uploaded data · {count} engagements. Rates from small groups are illustrative.")
+
+    # Put the headline counts above the detailed report.
+    summary = [
+        ("People reviewed", results["people_count"]),
+        ("Engagements", results["engagement_count"]),
+        ("Missing emails", len(results["missing_email"])),
+        ("Possible duplicates", len(results["candidates"])),
+    ]
+    for column, (label, value) in zip(st.columns(len(summary)), summary):
+        column.metric(label, value, border=True)
 
     if using_messy:
         st.caption(MESSY_SAMPLE_NOTE)
@@ -100,6 +113,17 @@ def main():
         mime="text/markdown",
     )
 
+    health_tab, funnel_tab, nominators_tab = st.tabs(["Data health", "Funnel", "Nominators"])
+    with health_tab:
+        show_data_health(results)
+    with funnel_tab:
+        show_funnel(results)
+    with nominators_tab:
+        show_nominators(results)
+    show_footer()
+
+
+def show_data_health(results):
     st.header("Data health")
     st.caption(f"{results['people_count']} People records reviewed.")
     duplicate_pairs = results["candidates"]
@@ -126,8 +150,37 @@ def main():
         "or share a last name and first initial."
     )
 
+
+
+def show_funnel(results):
     st.header("Funnel analysis")
     funnel = results["funnel"]
+    # Horizontal bars leave room for the full program names.
+    if not funnel.empty:
+        st.subheader("Latest engagement status by program")
+        counts = funnel.melt(
+            id_vars="Program", value_vars=STATUSES, var_name="Status", value_name="Engagements"
+        )
+        chart = (
+            alt.Chart(counts)
+            .mark_bar(cornerRadiusEnd=3)
+            .encode(
+                x=alt.X("Engagements:Q", axis=alt.Axis(tickMinStep=1)),
+                y=alt.Y("Program:N", title=None, axis=alt.Axis(labelLimit=260)),
+                yOffset=alt.YOffset("Status:N", sort=STATUSES),
+                color=alt.Color(
+                    "Status:N",
+                    scale=alt.Scale(
+                        domain=STATUSES,
+                        range=["#83503A", "#B46D3D", "#9B782B", "#436A56", "#766F68"],
+                    ),
+                    legend=alt.Legend(orient="bottom", columns=2, title=None),
+                ),
+                tooltip=["Program:N", "Status:N", "Engagements:Q"],
+            )
+            .properties(height=alt.Step(80))
+        )
+        st.altair_chart(chart, width="stretch")
     st.dataframe(funnel, hide_index=True, width="stretch")
     st.caption(
         "Nominated → Applicant divides Applicant and Awarded by all active statuses. "
@@ -135,11 +188,9 @@ def main():
         "Inactive engagements have unknown prior stages and are excluded from both rates. "
         "N/A indicates a zero denominator."
     )
-    # Chart the same latest-status counts shown in the funnel table.
-    if not funnel.empty:
-        st.subheader("Latest engagement status by program")
-        st.bar_chart(funnel, x="Program", y=STATUSES, stack=False, y_label="Engagements")
 
+
+def show_nominators(results):
     st.header("Nominator analysis")
     st.write(
         f"Filled **{results['filled_nominators']}** blank Nominated By fields using "
@@ -162,6 +213,11 @@ def main():
         st.write("No possible duplicate nominators were found.")
     else:
         st.dataframe(duplicate_nominators, hide_index=True, width="stretch")
+
+
+def show_footer():
+    st.divider()
+    st.caption("All sample data is fictional.")
 
 
 def use_uploads():
