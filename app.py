@@ -3,7 +3,7 @@
 import pandas as pd
 import streamlit as st
 
-from pipeline_report import (
+from foundation_crm_analysis import (
     MESSY_SAMPLE_NOTE,
     ROOT,
     SAMPLE_ENGAGEMENTS,
