@@ -119,11 +119,14 @@ def main():
         *markdown_table(funnel.reset_index()),
     ])
 
-    # Match each engagement to the person's source when the name identifies one People row.
+    # Match each engagement to one People record by name for the nominator and source.
     named_people = people.dropna(subset=["Name"])
     unique_people = named_people.loc[~named_people["Name"].duplicated(keep=False)]
-    source_by_name = unique_people.set_index("Name")["Nomination Source"]
-    engagements["Nomination Source"] = engagements["Person"].map(source_by_name)
+    people_by_name = unique_people.set_index("Name")
+    people_nominator = engagements["Person"].map(people_by_name["Nominator Name"])
+    filled_nominators = engagements["Nominated By"].isna() & people_nominator.notna()
+    engagements["Nominated By"] = engagements["Nominated By"].fillna(people_nominator)
+    engagements["Nomination Source"] = engagements["Person"].map(people_by_name["Nomination Source"])
     engagements["Awarded"] = engagements["Status"].eq("Awarded")
     lines.extend([
         "",
@@ -131,7 +134,9 @@ def main():
         "",
         "Award rate divides awarded engagements by all engagements in the group, including Inactive. One person can earn awards in multiple engagements. Groups are sorted by awarded engagements, with ties sorted alphabetically.",
         "",
-        "Nominator uses the engagement-level Nominated By field. Blank values are shown under Unknown. The People export records one nomination source per person, so each engagement inherits that source through an exact Person-to-Name match after trimming whitespace. Blank sources and unmatched or ambiguous names fall under Unknown. This attribution may miss changes in source across programs or years.",
+        f"Nominator uses the engagement-level Nominated By field when present. For **{filled_nominators.sum()} engagements**, Nominated By was blank and was filled from Nominator Name in People. Any remaining blanks appear under Unknown.",
+        "",
+        "The fallback and nomination source both use an exact Person-to-Name match after trimming whitespace and require a unique People record. Blank sources and unmatched or ambiguous names fall under Unknown. People-level values may miss changes across programs or years.",
     ])
     for column in ["Nominated By", "Nomination Source"]:
         # Include every engagement in each breakdown, even when its group is unknown.
