@@ -1,0 +1,153 @@
+"""Generate the foundation CRM pipeline report from the two CSV exports."""
+
+from pathlib import Path
+
+import pandas as pd
+
+
+ROOT = Path(__file__).resolve().parent
+ACTIVE_STAGES = ["Nominated", "Expression of Interest", "Applicant", "Awarded"]
+STATUSES = [*ACTIVE_STAGES, "Inactive"]
+
+
+def markdown_table(frame):
+    # Escape characters that could break a Markdown table.
+    rows = [frame.columns, ["---"] * len(frame.columns), *frame.itertuples(index=False, name=None)]
+    return [
+        "| " + " | ".join(str(cell).replace("|", r"\|").replace("\n", " ") for cell in row) + " |"
+        for row in rows
+    ]
+
+
+def rate(numerator, denominator):
+    # Show the counts behind every rate, including groups with no eligible rows.
+    if denominator == 0:
+        return f"N/A ({numerator}/{denominator})"
+    return f"{numerator / denominator:.1%} ({numerator}/{denominator})"
+
+
+def read_export(filename, columns):
+    # Treat whitespace-only cells as blank and preserve all other values as text.
+    data = pd.read_csv(ROOT / filename, usecols=columns, dtype="string", keep_default_na=False)
+    return data.apply(lambda column: column.str.strip().replace("", pd.NA))
+
+
+def main():
+    # Read the fields used in the report from each export.
+    people = read_export(
+        "People-Grid 2.csv", ["Name", "Email", "Nominator Name", "Nominator Email", "Nomination Source"]
+    )
+    engagements = read_export(
+        "Engagements-Grid view.csv", ["Person", "Program", "Status", "Nominated By"]
+    )
+
+    # Combine the inactive reasons and flag any unexpected status before counting.
+    engagements["Status"] = engagements["Status"].str.replace(r"^Inactive\s*-\s*.+$", "Inactive", regex=True)
+    unexpected = engagements.loc[~engagements["Status"].isin(STATUSES), "Status"]
+    if not unexpected.empty:
+        raise ValueError(f"Unexpected engagement statuses: {unexpected.drop_duplicates().tolist()}")
+
+    count = len(engagements)
+    lines = [
+        "# Foundation CRM pipeline report",
+        "",
+        f"This small sample contains **{count} engagements**. Rates are illustrative rather than conclusive.",
+    ]
+    if count != 52:
+        lines.append(f"**Count mismatch.** The expected sample has 52 engagements. The export contains {count}.")
+
+    # Check missing contact fields and compare normalized names for possible duplicates.
+    missing_email = people.loc[people["Email"].isna(), "Name"]
+    missing_nominator = people.loc[
+        people[["Nominator Name", "Nominator Email"]].isna().all(axis=1), "Name"
+    ]
+    names = people[["Name"]].dropna().reset_index(names="Row")
+    names["Normalized"] = (
+        names["Name"].str.normalize("NFKD").str.casefold()
+        .str.replace(r"[\u0300-\u036f]", "", regex=True)
+        .str.replace(r"[^\w\s]", "", regex=True)
+        .str.replace(r"\s+", " ", regex=True).str.strip()
+    )
+    names = names.loc[names["Normalized"].ne("")].copy()
+    names["Surname"] = names["Normalized"].str.split().str[-1].where(names["Normalized"].str.contains(" "))
+    names["Initial"] = names["Normalized"].str[0]
+    pairs = names.merge(names, how="cross", suffixes=(" A", " B"))
+    same_name = pairs["Normalized A"].eq(pairs["Normalized B"])
+    same_surname_and_initial = (
+        pairs["Surname A"].eq(pairs["Surname B"]) & pairs["Initial A"].eq(pairs["Initial B"])
+    )
+    candidates = pairs.loc[pairs["Row A"].lt(pairs["Row B"]) & (same_name | same_surname_and_initial)]
+    lines.extend([
+        "",
+        "## 1. Data health",
+        "",
+        f"People records reviewed: **{len(people)}**.",
+        "",
+        f"- Missing email: **{len(missing_email)}** ({', '.join(missing_email.fillna('Unnamed').sort_values()) or 'none'}).",
+        f"- No recorded nominator: **{len(missing_nominator)}** ({', '.join(missing_nominator.fillna('Unnamed').sort_values()) or 'none'}). Both People nominator fields must be blank.",
+        f"- Possible duplicate name pairs: **{len(candidates)}**.",
+        "",
+        "The duplicate check ignores case, accents, punctuation, and extra spaces. It flags matching normalized names or matching last tokens and first initials. These are review candidates. The check can miss other spelling variants and does not merge records.",
+    ])
+    if not candidates.empty:
+        lines.extend(["", *markdown_table(candidates[["Name A", "Name B"]])])
+
+    # Count the latest statuses by program, then infer which earlier active stages were reached.
+    engagements["Program"] = engagements["Program"].fillna("Unknown program")
+    funnel = (
+        engagements.groupby(["Program", "Status"]).size().unstack(fill_value=0)
+        .reindex(columns=STATUSES, fill_value=0)
+    )
+    reached_nominated = funnel[ACTIVE_STAGES].sum(axis=1)
+    reached_applicant = funnel["Applicant"] + funnel["Awarded"]
+    funnel["Nominated → Applicant"] = [
+        rate(applicants, nominated) for applicants, nominated in zip(reached_applicant, reached_nominated)
+    ]
+    funnel["Applicant → Awarded"] = [
+        rate(awards, applicants) for awards, applicants in zip(funnel["Awarded"], reached_applicant)
+    ]
+    lines.extend([
+        "",
+        "## 2. Funnel analysis",
+        "",
+        "Status columns count each engagement once, at its latest status. Both inactive reasons are grouped under Inactive. The conversion estimates assume each active status implies reaching every earlier active stage. Inactive engagements are excluded from the conversion calculations because their earlier stages are unknown. The export cannot establish whether every applicant was formally nominated.",
+        "",
+        "- **Nominated → Applicant** divides Applicant + Awarded by Nominated + Expression of Interest + Applicant + Awarded.",
+        "- **Applicant → Awarded** divides Awarded by Applicant + Awarded.",
+        "- **N/A** indicates a zero denominator.",
+        "",
+        *markdown_table(funnel.reset_index()),
+    ])
+
+    # Match each engagement to the person's source when the name identifies one People row.
+    named_people = people.dropna(subset=["Name"])
+    unique_people = named_people.loc[~named_people["Name"].duplicated(keep=False)]
+    source_by_name = unique_people.set_index("Name")["Nomination Source"]
+    engagements["Nomination Source"] = engagements["Person"].map(source_by_name)
+    engagements["Awarded"] = engagements["Status"].eq("Awarded")
+    lines.extend([
+        "",
+        "## 3. Nominator analysis",
+        "",
+        "Award rate divides awarded engagements by all engagements in the group, including Inactive. One person can earn awards in multiple engagements. Groups are sorted by awarded engagements, with ties sorted alphabetically.",
+        "",
+        "Nominator uses the engagement-level Nominated By field. Blank values are shown under Unknown. The People export records one nomination source per person, so each engagement inherits that source through an exact Person-to-Name match after trimming whitespace. Blank sources and unmatched or ambiguous names fall under Unknown. This attribution may miss changes in source across programs or years.",
+    ])
+    for column in ["Nominated By", "Nomination Source"]:
+        # Include every engagement in each breakdown, even when its group is unknown.
+        groups = (
+            engagements.groupby(engagements[column].fillna("Unknown"))["Awarded"]
+            .agg(Awarded="sum", Engagements="size")
+            .reset_index()
+            .sort_values(["Awarded", column], ascending=[False, True])
+        )
+        groups["Award rate"] = [
+            rate(awards, total) for awards, total in zip(groups["Awarded"], groups["Engagements"])
+        ]
+        lines.extend(["", f"### {column}", "", *markdown_table(groups)])
+
+    (ROOT / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
