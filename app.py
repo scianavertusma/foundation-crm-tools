@@ -14,8 +14,6 @@ from foundation_crm_analysis import (
     health_followups,
 )
 
-from foundation_crm_pdf import build_pdf
-
 
 def main():
     st.set_page_config(page_title="Foundation CRM pipeline", layout="wide")
@@ -78,13 +76,21 @@ def main():
 
     if using_messy:
         st.caption(MESSY_SAMPLE_NOTE)
-    st.download_button(
-        "Download report (PDF)",
-        data=build_pdf(results, sample_choice if using_sample else None),
-        file_name="foundation-crm-report.pdf",
-        mime="application/pdf",
-        type="primary",
-    )
+    # Keep reports available while a deployment is installing the PDF library.
+    try:
+        from foundation_crm_pdf import build_pdf
+    except ModuleNotFoundError as error:
+        if error.name != "reportlab":
+            raise
+        st.info("PDF download is temporarily unavailable. You can still download the Markdown report below.")
+    else:
+        st.download_button(
+            "Download report (PDF)",
+            data=build_pdf(results, sample_choice if using_sample else None),
+            file_name="foundation-crm-report.pdf",
+            mime="application/pdf",
+            type="primary",
+        )
     st.download_button(
         "Download Markdown",
         data=render_report(results, sample=using_sample, messy_sample=using_messy),
