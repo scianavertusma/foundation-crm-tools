@@ -3,7 +3,15 @@
 import pandas as pd
 import streamlit as st
 
-from pipeline_report import SAMPLE_ENGAGEMENTS, SAMPLE_PEOPLE, STATUSES, analyze_exports
+from pipeline_report import (
+    MESSY_SAMPLE_NOTE,
+    ROOT,
+    SAMPLE_ENGAGEMENTS,
+    SAMPLE_PEOPLE,
+    STATUSES,
+    analyze_exports,
+    render_report,
+)
 
 
 def main():
@@ -17,6 +25,9 @@ def main():
 
     # Store the chosen data source so the sample stays visible when the page reruns.
     st.session_state.setdefault("use_sample", False)
+    sample_choice = st.radio(
+        "Fictional sample data", ["Clean sample", "Messy sample"], horizontal=True
+    )
     if st.button("Use sample data"):
         st.session_state.use_sample = True
 
@@ -32,7 +43,12 @@ def main():
 
     # Wait until both uploads are present before starting the analysis.
     using_sample = st.session_state.use_sample
-    if using_sample:
+    using_messy = using_sample and sample_choice == "Messy sample"
+    if using_messy:
+        sample_folder = ROOT / "sample_messy"
+        people_csv = sample_folder / SAMPLE_PEOPLE.name
+        engagements_csv = sample_folder / SAMPLE_ENGAGEMENTS.name
+    elif using_sample:
         people_csv, engagements_csv = SAMPLE_PEOPLE, SAMPLE_ENGAGEMENTS
     elif people_upload is not None and engagements_upload is not None:
         people_csv, engagements_csv = people_upload, engagements_upload
@@ -43,7 +59,7 @@ def main():
         return
 
     try:
-        results = analyze_exports(people_csv, engagements_csv)
+        results = analyze_exports(people_csv, engagements_csv, messy_sample=using_messy)
     except (ValueError, OSError) as error:
         st.error(f"Could not read or analyze the CSV files. {error}")
         return
@@ -51,11 +67,20 @@ def main():
     # Show the row count before readers interpret any of the rates.
     count = results["engagement_count"]
     if using_sample:
-        st.info(f"Sample data · {count} engagements. Rates are illustrative rather than conclusive.")
+        st.info(f"{sample_choice} (fictional) · {count} engagements. Rates are illustrative rather than conclusive.")
         if count != 52:
             st.warning(f"The sample is expected to contain 52 engagements. It contains {count}.")
     else:
         st.info(f"Uploaded data · {count} engagements. Rates from small groups are illustrative.")
+
+    if using_messy:
+        st.caption(MESSY_SAMPLE_NOTE)
+    st.download_button(
+        "Download report",
+        data=render_report(results, sample=using_sample, messy_sample=using_messy),
+        file_name="report.md",
+        mime="text/markdown",
+    )
 
     st.header("Data health")
     st.caption(f"{results['people_count']} People records reviewed.")
@@ -70,6 +95,29 @@ def main():
         ],
     })
     st.dataframe(health, hide_index=True, width="stretch")
+
+    # Give staff one suggested follow-up for each check based on what it found.
+    findings = [
+        (
+            "Missing email", len(results["missing_email"]),
+            "Ask the person's nominator for contact details, or check their application if no nominator is listed.",
+            "Every person has an email on file.",
+        ),
+        (
+            "No recorded nominator", len(results["missing_nominator"]),
+            "Check the original intake record and add the nominator if one was provided.",
+            "Every person has nominator information on file.",
+        ),
+        (
+            "Possible duplicate names", len(duplicate_pairs),
+            "Compare each pair's organization and contact details before merging records.",
+            "No possible duplicate name pairs were found.",
+        ),
+    ]
+    for label, count, action, clear in findings:
+        st.markdown(f"**{label}**")
+        st.write(action if count else clear)
+
     if not duplicate_pairs.empty:
         st.dataframe(duplicate_pairs, hide_index=True, width="stretch")
     st.caption(

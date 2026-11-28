@@ -10,6 +10,11 @@ ACTIVE_STAGES = ["Nominated", "Expression of Interest", "Applicant", "Awarded"]
 STATUSES = [*ACTIVE_STAGES, "Inactive"]
 SAMPLE_PEOPLE = ROOT / "People-Grid 2.csv"
 SAMPLE_ENGAGEMENTS = ROOT / "Engagements-Grid view.csv"
+MESSY_SAMPLE_NOTE = (
+    "The fictional messy sample standardizes these labels before analysis: "
+    "Applcant → Applicant, awarded → Awarded, Harbour Light Prize → Harbor Light Prize, "
+    "and Catalyst Seedfund → Catalyst Seed Fund."
+)
 
 
 def markdown_table(frame):
@@ -34,7 +39,7 @@ def read_export(source, columns):
     return data.apply(lambda column: column.str.strip().replace("", pd.NA))
 
 
-def analyze_exports(people_csv, engagements_csv):
+def analyze_exports(people_csv, engagements_csv, *, messy_sample=False):
     # Read the fields used in the report from each export.
     people = read_export(
         people_csv, ["Name", "Email", "Nominator Name", "Nominator Email", "Nomination Source"]
@@ -42,6 +47,15 @@ def analyze_exports(people_csv, engagements_csv):
     engagements = read_export(
         engagements_csv, ["Person", "Program", "Status", "Nominated By"]
     )
+
+    # Correct only the known spelling variants in the fictional messy sample.
+    if messy_sample:
+        engagements["Status"] = engagements["Status"].replace(
+            {"Applcant": "Applicant", "awarded": "Awarded"}
+        )
+        engagements["Program"] = engagements["Program"].replace(
+            {"Harbour Light Prize": "Harbor Light Prize", "Catalyst Seedfund": "Catalyst Seed Fund"}
+        )
 
     # Combine the inactive reasons and flag any unexpected status before counting.
     engagements["Status"] = engagements["Status"].str.replace(r"^Inactive\s*-\s*.+$", "Inactive", regex=True)
@@ -119,9 +133,8 @@ def analyze_exports(people_csv, engagements_csv):
     }
 
 
-def main():
-    # Format the shared analysis as the original Markdown report.
-    results = analyze_exports(SAMPLE_PEOPLE, SAMPLE_ENGAGEMENTS)
+def render_report(results, *, sample=True, messy_sample=False):
+    # Use the same Markdown format for the command-line report and app downloads.
     missing_email = results["missing_email"]
     missing_nominator = results["missing_nominator"]
     candidates = results["candidates"]
@@ -132,10 +145,17 @@ def main():
     lines = [
         "# Foundation CRM pipeline report",
         "",
-        f"This small sample contains **{count} engagements**. Rates are illustrative rather than conclusive.",
+        (
+            f"This small sample contains **{count} engagements**. Rates are illustrative rather than conclusive."
+            if sample
+            else f"The uploaded data contains **{count} engagements**. Rates from small groups are illustrative."
+        ),
     ]
-    if count != 52:
+    if sample and count != 52:
         lines.append(f"**Count mismatch.** The expected sample has 52 engagements. The export contains {count}.")
+
+    if messy_sample:
+        lines.extend(["", MESSY_SAMPLE_NOTE])
 
     lines.extend([
         "",
@@ -178,7 +198,12 @@ def main():
     for column, groups in results["rankings"].items():
         lines.extend(["", f"### {column}", "", *markdown_table(groups)])
 
-    (ROOT / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    results = analyze_exports(SAMPLE_PEOPLE, SAMPLE_ENGAGEMENTS)
+    (ROOT / "report.md").write_text(render_report(results), encoding="utf-8")
 
 
 if __name__ == "__main__":
