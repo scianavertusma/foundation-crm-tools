@@ -12,6 +12,12 @@ People records reviewed: **25**.
 
 The duplicate check ignores case, accents, punctuation, and extra spaces. It flags matching normalized names or matching last tokens and first initials. These are review candidates. The check can miss other spelling variants and does not merge records.
 
+### Suggested follow-ups
+
+- **Missing email**. 4 people are missing an email. Ask their nominator for contact details, or check their application if no nominator is listed.
+- **No recorded nominator**. No people are missing nominator information.
+- **Possible duplicate names**. No possible duplicate name pairs were found.
+
 ## 2. Funnel analysis
 
 Status columns count each engagement once, at its latest status. Both inactive reasons are grouped under Inactive. The conversion estimates assume each active status implies reaching every earlier active stage. Inactive engagements are excluded from the conversion calculations because their earlier stages are unknown. The export cannot establish whether every applicant was formally nominated.
@@ -34,47 +40,27 @@ Nominator uses the engagement-level Nominated By field when present. For **29 en
 
 The fallback and nomination source both use an exact Person-to-Name match after trimming whitespace and require a unique People record. Blank sources and unmatched or ambiguous names fall under Unknown. People-level values may miss changes across programs or years.
 
+Nominators with fewer than 2 engagements are hidden from the rankings because those groups are too small to compare.
+
 ### Nominated By
 
 | Nominated By | Awarded | Engagements | Award rate |
 | --- | --- | --- | --- |
 | A. Patel (board) | 1 | 2 | 50.0% (1/2) |
-| Anil Patel | 1 | 1 | 100.0% (1/1) |
 | Climate Funders Circle | 1 | 2 | 50.0% (1/2) |
-| Daniel Reyes | 1 | 1 | 100.0% (1/1) |
 | East Africa Health Alliance | 1 | 2 | 50.0% (1/2) |
 | Hodan Ali | 1 | 2 | 50.0% (1/2) |
 | J. Morales (board) | 1 | 2 | 50.0% (1/2) |
-| Julia Morales | 1 | 1 | 100.0% (1/1) |
-| Salma Idrissi | 1 | 1 | 100.0% (1/1) |
-| Ama Darko | 0 | 1 | 0.0% (0/1) |
-| Andrés Gómez | 0 | 1 | 0.0% (0/1) |
-| Bisi Ogunleye | 0 | 1 | 0.0% (0/1) |
-| Bogotá Food Bank | 0 | 1 | 0.0% (0/1) |
-| Chidi Nwosu | 0 | 1 | 0.0% (0/1) |
-| Claire Dubois | 0 | 1 | 0.0% (0/1) |
 | D. Reyes (past awardee) | 0 | 2 | 0.0% (0/2) |
-| Detroit Food Policy Council | 0 | 1 | 0.0% (0/1) |
 | Efua Owusu | 0 | 2 | 0.0% (0/2) |
 | Farhana Akter | 0 | 2 | 0.0% (0/2) |
-| Flatbush Partners Collective | 0 | 1 | 0.0% (0/1) |
-| G. Wanjiru (past awardee) | 0 | 1 | 0.0% (0/1) |
-| Grace Wanjiru | 0 | 1 | 0.0% (0/1) |
 | Haiti Innovation Hub | 0 | 2 | 0.0% (0/2) |
 | Karim Saleh | 0 | 2 | 0.0% (0/2) |
 | Lagos Education Network | 0 | 2 | 0.0% (0/2) |
-| Latin America Ed Funders | 0 | 1 | 0.0% (0/1) |
-| Linda Tran | 0 | 1 | 0.0% (0/1) |
-| Martín Ruiz | 0 | 1 | 0.0% (0/1) |
 | Michael Lau | 0 | 2 | 0.0% (0/2) |
 | North Africa Women's Network | 0 | 2 | 0.0% (0/2) |
 | Olena Kovalenko | 0 | 2 | 0.0% (0/2) |
-| Peter Kamau | 0 | 1 | 0.0% (0/1) |
 | Roseline Pierre | 0 | 2 | 0.0% (0/2) |
-| S. Mensah (applicant) | 0 | 1 | 0.0% (0/1) |
-| Samuel Mensah | 0 | 1 | 0.0% (0/1) |
-| Southern Africa Health Forum | 0 | 1 | 0.0% (0/1) |
-| Tasha Greene | 0 | 1 | 0.0% (0/1) |
 
 ### Nomination Source
 
@@ -85,3 +71,15 @@ The fallback and nomination source both use an exact Person-to-Name match after 
 | Partner Nomination | 2 | 17 | 11.8% (2/17) |
 | Past Awardee Referral | 2 | 7 | 28.6% (2/7) |
 | Staff Scouting | 0 | 7 | 0.0% (0/7) |
+
+### Possible duplicate nominators
+
+This check includes names from hidden groups and ignores trailing role labels in parentheses. Review possible matches before combining records.
+
+| Name A | Name B |
+| --- | --- |
+| Julia Morales | J. Morales (board) |
+| Daniel Reyes | D. Reyes (past awardee) |
+| G. Wanjiru (past awardee) | Grace Wanjiru |
+| Anil Patel | A. Patel (board) |
+| S. Mensah (applicant) | Samuel Mensah |

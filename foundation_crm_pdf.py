@@ -8,7 +8,13 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate
 
-from foundation_crm_analysis import MESSY_SAMPLE_NOTE, STATUSES, health_followups
+from foundation_crm_analysis import (
+    MESSY_SAMPLE_NOTE,
+    NOMINATOR_DUPLICATE_NOTE,
+    NOMINATOR_THRESHOLD_NOTE,
+    STATUSES,
+    health_followups,
+)
 
 
 def build_pdf(results, sample_name=None):
@@ -118,11 +124,24 @@ def build_pdf(results, sample_name=None):
             "source is used for all engagements for that person."
         ),
     ])
+    story.append(paragraph(NOMINATOR_THRESHOLD_NOTE))
     for label, rankings in results["rankings"].items():
         story.extend([
             paragraph(label, "Heading2"),
             table(rankings.columns, rankings.itertuples(index=False, name=None), [0.46, 0.17, 0.17, 0.20]),
         ])
+
+    duplicate_nominators = results["nominator_candidates"]
+    story.extend([
+        paragraph("Possible duplicate nominators", "Heading2"),
+        paragraph(NOMINATOR_DUPLICATE_NOTE),
+    ])
+    if duplicate_nominators.empty:
+        story.append(paragraph("No possible duplicate nominators were found."))
+    else:
+        story.append(table(
+            duplicate_nominators.columns, duplicate_nominators.itertuples(index=False, name=None), [0.5, 0.5],
+        ))
 
     def page_number(canvas, doc):
         canvas.setFont("Helvetica", 9)

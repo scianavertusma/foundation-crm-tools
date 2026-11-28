@@ -5,6 +5,8 @@ import streamlit as st
 
 from foundation_crm_analysis import (
     MESSY_SAMPLE_NOTE,
+    NOMINATOR_DUPLICATE_NOTE,
+    NOMINATOR_THRESHOLD_NOTE,
     ROOT,
     SAMPLE_ENGAGEMENTS,
     SAMPLE_PEOPLE,
@@ -148,9 +150,18 @@ def main():
         "Inactive. People fields are matched by name when there is exactly one matching record. "
         "Each person's nomination source is used for all their engagements."
     )
+    st.caption(NOMINATOR_THRESHOLD_NOTE)
     for column, rankings in results["rankings"].items():
         st.subheader(column)
         st.dataframe(rankings, hide_index=True, width="stretch")
+
+    st.subheader("Possible duplicate nominators")
+    st.caption(NOMINATOR_DUPLICATE_NOTE)
+    duplicate_nominators = results["nominator_candidates"]
+    if duplicate_nominators.empty:
+        st.write("No possible duplicate nominators were found.")
+    else:
+        st.dataframe(duplicate_nominators, hide_index=True, width="stretch")
 
 
 def use_uploads():

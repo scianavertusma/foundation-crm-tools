@@ -39,6 +39,40 @@ def read_export(source, columns):
     return data.apply(lambda column: column.str.strip().replace("", pd.NA))
 
 
+NOMINATOR_THRESHOLD_NOTE = (
+    "Nominators with fewer than 2 engagements are hidden from the rankings "
+    "because those groups are too small to compare."
+)
+NOMINATOR_DUPLICATE_NOTE = (
+    "This check includes names from hidden groups and ignores trailing role labels "
+    "in parentheses. Review possible matches before combining records."
+)
+
+
+def duplicate_name_pairs(labels, *, ignore_role=False):
+    # Compare names after normalizing their spelling and punctuation.
+    names = labels.rename("Name").to_frame().dropna().reset_index(names="Row")
+    match_names = names["Name"]
+    if ignore_role:
+        match_names = match_names.str.replace(r"(?:\s*\([^()]*\))+$", "", regex=True)
+    names["Normalized"] = (
+        match_names.str.normalize("NFKD").str.casefold()
+        .str.replace(r"[\u0300-\u036f]", "", regex=True)
+        .str.replace(r"[^\w\s]", "", regex=True)
+        .str.replace(r"\s+", " ", regex=True).str.strip()
+    )
+    names = names.loc[names["Normalized"].ne("")].copy()
+    names["Surname"] = names["Normalized"].str.split().str[-1].where(names["Normalized"].str.contains(" "))
+    names["Initial"] = names["Normalized"].str[0]
+    pairs = names.merge(names, how="cross", suffixes=(" A", " B"))
+    same_name = pairs["Normalized A"].eq(pairs["Normalized B"])
+    same_surname_and_initial = (
+        pairs["Surname A"].eq(pairs["Surname B"]) & pairs["Initial A"].eq(pairs["Initial B"])
+    )
+    candidates = pairs.loc[pairs["Row A"].lt(pairs["Row B"]) & (same_name | same_surname_and_initial)]
+    return candidates[["Name A", "Name B"]]
+
+
 def analyze_exports(people_csv, engagements_csv, *, messy_sample=False):
     # Read the fields used in the report from each export.
     people = read_export(
@@ -68,22 +102,7 @@ def analyze_exports(people_csv, engagements_csv, *, messy_sample=False):
     missing_nominator = people.loc[
         people[["Nominator Name", "Nominator Email"]].isna().all(axis=1), "Name"
     ]
-    names = people[["Name"]].dropna().reset_index(names="Row")
-    names["Normalized"] = (
-        names["Name"].str.normalize("NFKD").str.casefold()
-        .str.replace(r"[\u0300-\u036f]", "", regex=True)
-        .str.replace(r"[^\w\s]", "", regex=True)
-        .str.replace(r"\s+", " ", regex=True).str.strip()
-    )
-    names = names.loc[names["Normalized"].ne("")].copy()
-    names["Surname"] = names["Normalized"].str.split().str[-1].where(names["Normalized"].str.contains(" "))
-    names["Initial"] = names["Normalized"].str[0]
-    pairs = names.merge(names, how="cross", suffixes=(" A", " B"))
-    same_name = pairs["Normalized A"].eq(pairs["Normalized B"])
-    same_surname_and_initial = (
-        pairs["Surname A"].eq(pairs["Surname B"]) & pairs["Initial A"].eq(pairs["Initial B"])
-    )
-    candidates = pairs.loc[pairs["Row A"].lt(pairs["Row B"]) & (same_name | same_surname_and_initial)]
+    candidates = duplicate_name_pairs(people["Name"])
     # Count the latest statuses by program, then infer which earlier active stages were reached.
     engagements["Program"] = engagements["Program"].fillna("Unknown program")
     funnel = (
@@ -119,6 +138,12 @@ def analyze_exports(people_csv, engagements_csv, *, messy_sample=False):
         groups["Award rate"] = [
             rate(awards, total) for awards, total in zip(groups["Awarded"], groups["Engagements"])
         ]
+        if column == "Nominated By":
+            # Check every recorded name before hiding small groups from the table.
+            nominator_candidates = duplicate_name_pairs(
+                engagements[column].drop_duplicates(), ignore_role=True
+            )
+            groups = groups.loc[groups["Engagements"].ge(2)]
         rankings[column] = groups
 
     return {
@@ -126,7 +151,8 @@ def analyze_exports(people_csv, engagements_csv, *, messy_sample=False):
         "people_count": len(people),
         "missing_email": missing_email.fillna("Unnamed").sort_values(),
         "missing_nominator": missing_nominator.fillna("Unnamed").sort_values(),
-        "candidates": candidates[["Name A", "Name B"]],
+        "candidates": candidates,
+        "nominator_candidates": nominator_candidates,
         "funnel": funnel.reset_index(),
         "rankings": rankings,
         "filled_nominators": int(filled_nominators.sum()),
@@ -169,6 +195,8 @@ def render_report(results, *, sample=True, messy_sample=False):
         "",
         "The duplicate check ignores case, accents, punctuation, and extra spaces. It flags matching normalized names or matching last tokens and first initials. These are review candidates. The check can miss other spelling variants and does not merge records.",
     ])
+    lines.extend(["", "### Suggested follow-ups", ""])
+    lines.extend(f"- **{label}**. {message}" for label, message in health_followups(results))
     if not candidates.empty:
         lines.extend(["", *markdown_table(candidates)])
 
@@ -195,29 +223,42 @@ def render_report(results, *, sample=True, messy_sample=False):
         "",
         "The fallback and nomination source both use an exact Person-to-Name match after trimming whitespace and require a unique People record. Blank sources and unmatched or ambiguous names fall under Unknown. People-level values may miss changes across programs or years.",
     ])
+    lines.extend(["", NOMINATOR_THRESHOLD_NOTE])
     for column, groups in results["rankings"].items():
         lines.extend(["", f"### {column}", "", *markdown_table(groups)])
 
+    duplicate_nominators = results["nominator_candidates"]
+    lines.extend(["", "### Possible duplicate nominators", "", NOMINATOR_DUPLICATE_NOTE, ""])
+    lines.extend(
+        ["No possible duplicate nominators were found."]
+        if duplicate_nominators.empty
+        else markdown_table(duplicate_nominators)
+    )
     return "\n".join(lines) + "\n"
 
 
 def health_followups(results):
-    # Pick one follow-up or confirmation for each check.
-    findings = [
+    # Use the same counts and wording in the app and both downloads.
+    missing_email = len(results["missing_email"])
+    missing_nominator = len(results["missing_nominator"])
+    duplicates = len(results["candidates"])
+    return [
         (
-            "Missing email", len(results["missing_email"]),
-            "Ask the person's nominator for contact details, or check their application if no nominator is listed.",
-            "Every person has an email on file.",
+            "Missing email",
+            (f"{missing_email} people are missing an email. " if missing_email != 1 else "1 person is missing an email. ")
+            + "Ask their nominator for contact details, or check their application if no nominator is listed."
+            if missing_email else "No people are missing an email.",
         ),
         (
-            "No recorded nominator", len(results["missing_nominator"]),
-            "Check the original intake record and add the nominator if one was provided.",
-            "Every person has nominator information on file.",
+            "No recorded nominator",
+            (f"{missing_nominator} people have no recorded nominator. " if missing_nominator != 1 else "1 person has no recorded nominator. ")
+            + "Check the original intake record and add the nominator if one was provided."
+            if missing_nominator else "No people are missing nominator information.",
         ),
         (
-            "Possible duplicate names", len(results["candidates"]),
-            "Compare each pair's organization and contact details before merging records.",
-            "No possible duplicate name pairs were found.",
+            "Possible duplicate names",
+            (f"{duplicates} possible duplicate name pairs were found. " if duplicates != 1 else "1 possible duplicate name pair was found. ")
+            + "Compare each pair's organization and contact details before merging records."
+            if duplicates else "No possible duplicate name pairs were found.",
         ),
     ]
-    return [(label, action if count else clear) for label, count, action, clear in findings]
