@@ -199,3 +199,25 @@ def render_report(results, *, sample=True, messy_sample=False):
         lines.extend(["", f"### {column}", "", *markdown_table(groups)])
 
     return "\n".join(lines) + "\n"
+
+
+def health_followups(results):
+    # Pick one follow-up or confirmation for each check.
+    findings = [
+        (
+            "Missing email", len(results["missing_email"]),
+            "Ask the person's nominator for contact details, or check their application if no nominator is listed.",
+            "Every person has an email on file.",
+        ),
+        (
+            "No recorded nominator", len(results["missing_nominator"]),
+            "Check the original intake record and add the nominator if one was provided.",
+            "Every person has nominator information on file.",
+        ),
+        (
+            "Possible duplicate names", len(results["candidates"]),
+            "Compare each pair's organization and contact details before merging records.",
+            "No possible duplicate name pairs were found.",
+        ),
+    ]
+    return [(label, action if count else clear) for label, count, action, clear in findings]

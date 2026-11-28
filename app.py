@@ -11,7 +11,10 @@ from foundation_crm_analysis import (
     STATUSES,
     analyze_exports,
     render_report,
+    health_followups,
 )
+
+from foundation_crm_pdf import build_pdf
 
 
 def main():
@@ -76,7 +79,14 @@ def main():
     if using_messy:
         st.caption(MESSY_SAMPLE_NOTE)
     st.download_button(
-        "Download report",
+        "Download report (PDF)",
+        data=build_pdf(results, sample_choice if using_sample else None),
+        file_name="foundation-crm-report.pdf",
+        mime="application/pdf",
+        type="primary",
+    )
+    st.download_button(
+        "Download Markdown",
         data=render_report(results, sample=using_sample, messy_sample=using_messy),
         file_name="report.md",
         mime="text/markdown",
@@ -96,27 +106,9 @@ def main():
     })
     st.dataframe(health, hide_index=True, width="stretch")
 
-    # Give staff one suggested follow-up for each check based on what it found.
-    findings = [
-        (
-            "Missing email", len(results["missing_email"]),
-            "Ask the person's nominator for contact details, or check their application if no nominator is listed.",
-            "Every person has an email on file.",
-        ),
-        (
-            "No recorded nominator", len(results["missing_nominator"]),
-            "Check the original intake record and add the nominator if one was provided.",
-            "Every person has nominator information on file.",
-        ),
-        (
-            "Possible duplicate names", len(duplicate_pairs),
-            "Compare each pair's organization and contact details before merging records.",
-            "No possible duplicate name pairs were found.",
-        ),
-    ]
-    for label, count, action, clear in findings:
+    for label, message in health_followups(results):
         st.markdown(f"**{label}**")
-        st.write(action if count else clear)
+        st.write(message)
 
     if not duplicate_pairs.empty:
         st.dataframe(duplicate_pairs, hide_index=True, width="stretch")
